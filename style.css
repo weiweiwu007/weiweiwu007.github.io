@@ -16,21 +16,7 @@
   --thumb-w: 320px;   /* width of the figure in research entries; its height follows the figure */
 }
 
-/* Dark mode: follows the device unless the reader picked one with the switch */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --text: #e4e7ea;
-    --muted: #9aa5af;
-    --link: #7fb4f5;
-    --rule: #2b3037;
-    --line: #3a414a;
-    --faint: #5b646e;
-    --bg: #14171a;
-    --bar: rgba(20, 23, 26, 0.94);
-    --bar-frost: rgba(20, 23, 26, 0.76);
-  }
-}
-
+/* Light mode is the default for every visitor; dark mode only when the reader picks it with the switch */
 :root[data-theme="dark"] {
   --text: #e4e7ea;
   --muted: #9aa5af;
@@ -140,10 +126,6 @@ p { margin: 0 0 12px; }
 .theme-toggle .icon-sun { display: none; }
 :root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
 :root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .theme-toggle .icon-sun { display: block; }
-  :root:not([data-theme="light"]) .theme-toggle .icon-moon { display: none; }
-}
 
 /* Leave room for the bar when jumping to a section */
 #about, section { scroll-margin-top: 66px; }
