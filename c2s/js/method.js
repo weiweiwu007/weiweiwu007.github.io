@@ -51,10 +51,10 @@
   function wActive(t, d, A, beta) { var p = pActive(t, d); return p === Infinity ? 0 : Math.pow(A / p, 1 / beta); }
 
   var AXES = {
-    image: [{ key: 'sp', name: 'spatial', A: DATA.image.A, beta: DATA.image.beta, fmax: 256, ticks: [1, 16, 256], marks: [[64, '1024²'], [256, '4096²']], heat: DATA.image.heat }],
+    image: [{ key: 'sp', name: 'spatial', A: DATA.image.A, beta: DATA.image.beta, fmax: 256, ticks: [1, 16, 256], marks: [[64, '1024²'], [256, '4096²']], heat: DATA.image.heat, vmax: 3 }],
     video: [
-      { key: 'sp', name: 'spatial', A: DATA.video.sp.A, beta: DATA.video.sp.beta, fmax: 45, ticks: [1, 8, 45], marks: [[30, '480p'], [45, '720p']] },
-      { key: 'tm', name: 'temporal', A: DATA.video.tm.A, beta: DATA.video.tm.beta, fmax: 10.5, ticks: [1, 3, 10], marks: [[5.5, '11 frames'], [10.5, '21 frames']] }   // Nyquist of F latent frames is F / 2
+      { key: 'sp', name: 'spatial', A: DATA.video.sp.A, beta: DATA.video.sp.beta, fmax: 45, ticks: [1, 8, 45], marks: [[30, '480p'], [45, '720p']], vmax: 3 },
+      { key: 'tm', name: 'temporal', A: DATA.video.tm.A, beta: DATA.video.tm.beta, fmax: 10.5, ticks: [1, 3, 10], marks: [[5.5, '11 frames'], [10.5, '21 frames']], vmax: 1 }   // Nyquist of F latent frames is F / 2; vmax = top of the color scale in log10 power (the temporal power never exceeds 10)
     ]
   };
   var mapCache = {};
@@ -71,7 +71,7 @@
           var v;
           if (ax.heat) { var hk = k / (K - 1) * (m.heatK - 1), h0 = Math.floor(hk), h1 = Math.min(m.heatK - 1, h0 + 1); v = ax.heat[i][h0] + (ax.heat[i][h1] - ax.heat[i][h0]) * (hk - h0); }
           else v = Math.log(Math.max(1e-9, P * P / (P + s2))) / Math.LN10;
-          col = INFERNO((v + 3) / 6);
+          col = INFERNO((v + 3) / (ax.vmax + 3));
         }
         var o = 4 * (row * N + i); d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255;
       }
@@ -287,7 +287,7 @@
   function drawMaps(cv, c, T, kind) {
     var axes = AXES[S.mode], mh = mapHeights(), f = fit(cv, mh.H), ctx = f.ctx, Md = M(), N = Md.nsteps;
     axes.forEach(function (ax, a) {
-      var r = { x: 30, y: 4 + a * (mh.each + mh.gap), w: f.w - 38, h: mh.each };
+      var r = { x: 40, y: 4 + a * (mh.each + mh.gap), w: f.w - 40 - 46, h: mh.each };
       function X(s) { return r.x + r.w * s / N; }
       function Y(v) { return r.y + r.h * (1 - Math.log(v) / Math.log(ax.fmax)); }
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(heatCanvas(S.mode, ax, kind), r.x, r.y, r.w, r.h);
@@ -305,12 +305,29 @@
       });
       var cx = X(c.done ? N : c.i); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(cx, r.y); ctx.lineTo(cx, r.y + r.h); ctx.stroke();
       ctx.restore(); axisBox(ctx, T, r);
+      if (a === 0) {
+        var kt = kind === 'unc' ? 'sparse schedule' : 'coarse schedule'; font(ctx, 10.5, 500);
+        var kw = ctx.measureText(kt).width + 34, kx = kind === 'unc' ? r.x + 6 : r.x + r.w - kw - 6, ky = kind === 'unc' ? r.y + 6 : r.y + r.h - 22;
+        ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fillRect(kx, ky, kw, 16);
+        ctx.strokeStyle = kind === 'unc' ? '#e03a2c' : '#4f9cf5'; ctx.lineWidth = 2.2; ctx.setLineDash(kind === 'unc' ? [] : [5, 3]); ctx.beginPath(); ctx.moveTo(kx + 6, ky + 8); ctx.lineTo(kx + 24, ky + 8); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#1c1c1c'; ctx.textAlign = 'left'; ctx.fillText(kt, kx + 29, ky + 11.5);
+      }
+      // color scale: log10 of the frequency power from -3 to ax.vmax, uncertainty from 0 to 1 (the ranges of heatCanvas)
+      var bx = r.x + r.w + 6, cmap = kind === 'unc' ? CIVIDIS : INFERNO;
+      for (var q = 0; q < r.h; q++) { var cc = cmap(1 - q / (r.h - 1)); ctx.fillStyle = 'rgb(' + cc[0] + ',' + cc[1] + ',' + cc[2] + ')'; ctx.fillRect(bx, r.y + q, 7, 1.5); }
+      ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, r.y + 0.5, 6, r.h - 1);
+      font(ctx, 10, 400); ctx.fillStyle = T.sub; ctx.textAlign = 'left';
+      ctx.fillText(kind === 'unc' ? '1' : String(ax.vmax), bx + 10, r.y + 8); ctx.fillText(kind === 'unc' ? '0' : '\u22123', bx + 10, r.y + r.h);
+      ctx.save(); ctx.translate(bx + 30, r.y + r.h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; font(ctx, 10.5, 400); ctx.fillText(kind === 'unc' ? 'U\u03c9' : 'log\u2081\u2080 P\u03c9', 0, 0); ctx.restore();
+      // frequency axis title, shrunk until it fits the height of the map
+      var yt = axes.length > 1 ? ax.name + ' frequency ' + (ax.key === 'tm' ? '\u03bd' : '\u03c9') : 'frequency \u03c9', ys = 10.5; font(ctx, ys, 400);
+      while (ctx.measureText(yt).width > r.h && ys > 8) { ys -= 0.5; font(ctx, ys, 400); }
+      ctx.save(); ctx.translate(9, r.y + r.h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = T.sub; ctx.fillText(yt, 0, 0); ctx.restore();
       font(ctx, 10.5, 400); ctx.fillStyle = T.sub; ctx.textAlign = 'right';
       ax.ticks.forEach(function (v) { ctx.fillText(v, r.x - 4, Math.min(r.y + r.h, Math.max(r.y + 8, Y(v) + 3.5))); });
       ctx.textAlign = 'center';
       [0, N / 2, N].forEach(function (v) { ctx.fillText(v, Math.min(r.x + r.w - 6, Math.max(r.x + 3, X(v))), r.y + r.h + 13); });
-      if (axes.length > 1) { font(ctx, 10.5, 600); ctx.fillText(ax.name, r.x + r.w * 0.27, r.y + r.h + 13); }
-      else ctx.fillText('denoising steps', r.x + r.w / 2, r.y + r.h + 25);
+      if (a === axes.length - 1) ctx.fillText('denoising steps', r.x + r.w / 2, r.y + r.h + 25);
       ctx.textAlign = 'left';
     });
   }
