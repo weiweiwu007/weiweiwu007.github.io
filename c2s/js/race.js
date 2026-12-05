@@ -11,7 +11,7 @@
   // ---- the denoising picture: coarse structure first, detail later, under fading noise ----------------------
   var NL = 3 * 220009, noise = new Float32Array(NL);
   (function () { function g() { return (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73; } for (var i = 0; i < NL; i += 3) { var v = g(); noise[i] = v + 0.3 * g(); noise[i + 1] = v + 0.3 * g(); noise[i + 2] = v + 0.3 * g(); } })();
-  var VER = '?v=20261205q';   // change this whenever a race picture is replaced, so browsers fetch the new file
+  var VER = '?v=20261205s';   // change this whenever a race picture is replaced, so browsers fetch the new file
   function Source(src) { this.img = new Image(); this.img.src = src + VER; }
   var tiny = document.createElement('canvas'), tctx = tiny.getContext('2d');
   var work = document.createElement('canvas'), wctx = work.getContext('2d', { willReadFrequently: true });

@@ -124,7 +124,7 @@
   // place while the picture grows; a second, twice finer layer joins once the picture is wide enough to carry it.
   var NP = 70001, noise = new Float32Array(3 * NP);
   (function () { function g() { return (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73; } for (var i = 0; i < 3 * NP; i += 3) { var v = g(); noise[i] = v + 0.3 * g(); noise[i + 1] = v + 0.3 * g(); noise[i + 2] = v + 0.3 * g(); } })();
-  var still = new Image(); still.src = 'media/method/image.jpg?v=20261205q';
+  var still = new Image(); still.src = 'media/method/image.jpg?v=20261205s';
   var sprite = new Image(); sprite.src = 'media/method/video_frames.jpg';
   still.addEventListener('load', redraw); sprite.addEventListener('load', redraw);
   var tiny = document.createElement('canvas'), tctx = tiny.getContext('2d'); tiny.width = 512; tiny.height = 512;
@@ -359,11 +359,14 @@
       var cx = X(c.x); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(cx, r.y); ctx.lineTo(cx, r.y + r.h); ctx.stroke();
       ctx.restore(); axisBox(ctx, T, r);
       if (a === 0) {
-        var kt = kind === 'unc' ? 'sparse schedule' : 'coarse schedule'; font(ctx, 10.5, 500);
-        var kw = ctx.measureText(kt).width + 34, kx = kind === 'unc' ? r.x + 6 : r.x + r.w - kw - 6, ky = kind === 'unc' ? r.y + 6 : r.y + r.h - 22;
-        ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fillRect(kx, ky, kw, 16);
+        // the curves are the frequency cutoffs behind the two schedules, named as in Sec. 4.1 and 4.2
+        var kl = kind === 'unc' ? ['highest \u03b7-resolved frequency'] : ['frequency cutoff']; font(ctx, 10.5, 500);
+        if (kind === 'unc' && ctx.measureText(kl[0]).width + 34 > r.w - 12) kl = ['highest \u03b7-resolved', 'frequency'];   // two lines on a narrow map
+        var kw = Math.max.apply(null, kl.map(function (l) { return ctx.measureText(l).width; })) + 34, kh = 4 + 12 * kl.length;
+        var kx = kind === 'unc' ? r.x + 6 : r.x + r.w - kw - 6, ky = kind === 'unc' ? r.y + 6 : r.y + r.h - kh - 6;
+        ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fillRect(kx, ky, kw, kh);
         ctx.strokeStyle = kind === 'unc' ? '#e03a2c' : '#4f9cf5'; ctx.lineWidth = 2.2; ctx.setLineDash(kind === 'unc' ? [] : [5, 3]); ctx.beginPath(); ctx.moveTo(kx + 6, ky + 8); ctx.lineTo(kx + 24, ky + 8); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = '#1c1c1c'; ctx.textAlign = 'left'; ctx.fillText(kt, kx + 29, ky + 11.5);
+        ctx.fillStyle = '#1c1c1c'; ctx.textAlign = 'left'; kl.forEach(function (l, q) { ctx.fillText(l, kx + 29, ky + 11.5 + 12 * q); });
       }
       // color scale: log10 of the frequency power from -3 to ax.vmax, uncertainty from 0 to 1 (the ranges of heatCanvas)
       var bx = r.x + r.w + 6, cmap = kind === 'unc' ? CIVIDIS : INFERNO;

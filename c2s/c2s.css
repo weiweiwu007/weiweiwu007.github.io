@@ -262,8 +262,9 @@ body.dark-mode { --tb-best: rgba(88, 178, 100, .38); --tb-second: rgba(226, 190,
 .tb-title { font-size: 14.5px; font-weight: 600; color: var(--color-text); text-align: center; line-height: 1.45; }
 .tb-no { color: var(--color-text-secondary); font-weight: 600; }
 .tb-wrap { margin-top: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.tb-table { border-collapse: collapse; font-size: 12px; line-height: 1.35; color: var(--color-text); white-space: nowrap; margin: 0 auto; font-variant-numeric: tabular-nums; }
-.tb-table th, .tb-table td { padding: 4px 5px; text-align: center; font-weight: 400; }
+/* table sizes are 90% of the first version (user, 12-05): 12 px text, 4 x 5 px cells before */
+.tb-table { border-collapse: collapse; font-size: 10.8px; line-height: 1.35; color: var(--color-text); white-space: nowrap; margin: 0 auto; font-variant-numeric: tabular-nums; }
+.tb-table th, .tb-table td { padding: 3.6px 4.5px; text-align: center; font-weight: 400; }
 .tb-table th { font-weight: 600; }
 .tb-table .tb-l { text-align: left; }
 .tb-table thead tr:first-child th { border-top: 2px solid var(--color-text); }
@@ -274,15 +275,15 @@ body.dark-mode { --tb-best: rgba(88, 178, 100, .38); --tb-second: rgba(226, 190,
 .tb-table tr.tb-mid td { border-top: 1px solid var(--color-text); }
 .tb-table tr.tb-dash td { border-top: 1px dashed var(--color-text-secondary); }
 .tb-table tr.tb-ref td { background: var(--tb-ref); }
-.tb-table tr.tb-title td { padding-top: 6px; padding-bottom: 6px; }
+.tb-table tr.tb-title td { padding-top: 5.4px; padding-bottom: 5.4px; }
 .tb-table .tb-bar { border-right: 1px solid var(--color-text-secondary); }
-.tb-table .tb-gap { padding-left: 3px; padding-right: 3px; }
+.tb-table .tb-gap { padding-left: 2.7px; padding-right: 2.7px; }
 .tb-table td.tb-best, .tb-key.tb-best { background: var(--tb-best); }
 .tb-table td.tb-second, .tb-key.tb-second { background: var(--tb-second); }
 .tb-table td.tb-res, .tb-key.tb-res { background: var(--tb-res); }
 .tb-table td.tb-attn, .tb-key.tb-attn { background: var(--tb-attn); }
 .tb-table td.tb-joint, .tb-key.tb-joint { background: var(--tb-joint); }
-.tb-table td.tb-res, .tb-table td.tb-attn, .tb-table td.tb-joint { padding: 0 4px; }
+.tb-table td.tb-res, .tb-table td.tb-attn, .tb-table td.tb-joint { padding: 0 3.6px; }
 .tb-key { padding: 0 3px; border-radius: 2px; color: var(--color-text); }
 .tb-cap { margin: 12px 0 4px; font-size: 13px; line-height: 1.55; color: var(--color-text-secondary); }
 
@@ -303,4 +304,9 @@ body.dark-mode .own, body.dark-mode .own em { color: #ff5a52 !important; backgro
    Only on windows of 960 px and more: below that the schedule figure's three columns would get too narrow. */
 @media (min-width: 960px) {
   .hero-teaser, .c2s-anim { width: 90%; margin-left: auto; margin-right: auto; }
+}
+
+/* Table captions take 80% of the text width, centered (user, 12-05); full width on small windows. */
+@media (min-width: 960px) {
+  .tb-cap { width: 80%; margin-left: auto; margin-right: auto; }
 }
