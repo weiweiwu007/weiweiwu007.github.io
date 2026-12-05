@@ -298,3 +298,9 @@ body.dark-mode .own, body.dark-mode .own em { color: #ff5a52 !important; backgro
 .nav-link::after { content: attr(data-t); font-weight: 600; height: 0; visibility: hidden; overflow: hidden; pointer-events: none; }
 .nav-link.active { opacity: 1; font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
 
+
+/* The visual blocks before the qualitative results (teaser, method animations, races) take 90% of the text width.
+   Only on windows of 960 px and more: below that the schedule figure's three columns would get too narrow. */
+@media (min-width: 960px) {
+  .hero-teaser, .c2s-anim { width: 90%; margin-left: auto; margin-right: auto; }
+}

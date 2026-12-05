@@ -124,7 +124,7 @@
   // place while the picture grows; a second, twice finer layer joins once the picture is wide enough to carry it.
   var NP = 70001, noise = new Float32Array(3 * NP);
   (function () { function g() { return (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73; } for (var i = 0; i < 3 * NP; i += 3) { var v = g(); noise[i] = v + 0.3 * g(); noise[i + 1] = v + 0.3 * g(); noise[i + 2] = v + 0.3 * g(); } })();
-  var still = new Image(); still.src = 'media/method/image.jpg?v=20261205o';
+  var still = new Image(); still.src = 'media/method/image.jpg?v=20261205q';
   var sprite = new Image(); sprite.src = 'media/method/video_frames.jpg';
   still.addEventListener('load', redraw); sprite.addEventListener('load', redraw);
   var tiny = document.createElement('canvas'), tctx = tiny.getContext('2d'); tiny.width = 512; tiny.height = 512;
@@ -174,7 +174,7 @@
   // The two readings of a panel: side by side when the panel is wide enough, else one under the other.
   function readout(ctx, T, x, y, w, rows, cols) {
     rows.forEach(function (r, k) {
-      var rx = cols ? x + k * w / 2 : x, ry = cols ? y : y + k * 62, mw = (cols ? w / 2 : w) - 8;
+      var rx = cols ? x + k * w / 2 : x, ry = cols ? y : y + k * 62, mw = (cols ? w / 2 : w) - 18;
       font(ctx, 11, 600); ctx.fillStyle = r.color || T.sub; ctx.fillText(r.head, rx, ry);
       ctx.fillStyle = T.text; fitText(ctx, r.main, rx, ry + 19, 15, 600, mw);
       if (r.sub) { ctx.fillStyle = T.sub; fitText(ctx, r.sub, rx, ry + 36, 12, 400, mw); }
@@ -202,7 +202,7 @@
     views.push({ id: stageRoot.id, fn: function () {
       var T = theme(), W = scv.clientWidth || scv.parentNode.clientWidth || 600, two = W >= 620, pw = two ? W / 2 : W, pad = Math.max(10, Math.min(26, pw * 0.05));
       var ph = Math.round(Math.min(250, pw - 2 * pad - 8)), wf = Math.min((pw - 2 * pad - 44) / 1.3, ph / 0.8325), pv = two ? ph : Math.round(wf * 0.8325);
-      var cols = pw - 2 * pad >= 480, rh = cols ? 46 : 108, top = 34, gapR = 30, panel = function (p) { return top + p + gapR + rh; };
+      var cols = pw - 2 * pad >= 440, rh = cols ? 46 : 108, top = 34, gapR = 30, panel = function (p) { return top + p + gapR + rh; };
       var H = (two ? panel(ph) : panel(ph) + 22 + panel(pv)) + 34, f = fit(scv, H), ctx = f.ctx;
       var bi = { x: 0, y: 0, w: pw, pad: pad, top: top, ph: ph, ry: top + ph + gapR, cols: cols };
       var bv = { x: two ? pw : 0, y: two ? 0 : panel(ph) + 22, w: pw, pad: pad, top: top, ph: pv, wf: wf, ry: top + pv + gapR, cols: cols };
