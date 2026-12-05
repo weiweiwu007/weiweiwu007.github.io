@@ -292,3 +292,9 @@ body.dark-mode .own, body.dark-mode .own em { color: #ff5a52 !important; backgro
 
 /* key phrases of a paragraph: blue underline, words unchanged */
 .key { text-decoration: underline; text-decoration-color: var(--k-coarse); text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-skip-ink: auto; }
+
+/* Top bar: the section being read is black, bold and underlined. The hidden bold copy keeps the links from shifting. */
+.nav-link { display: inline-flex; flex-direction: column; align-items: center; }
+.nav-link::after { content: attr(data-t); font-weight: 600; height: 0; visibility: hidden; overflow: hidden; pointer-events: none; }
+.nav-link.active { opacity: 1; font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+

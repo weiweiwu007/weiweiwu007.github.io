@@ -2,7 +2,8 @@
    - The resolution and the attention window at every step come from the per-step tables in method-data.js,
      produced by running the schedule code of the paper's runs (FLUX 3 Image Klein 4096^2; WAN 2.2 A14B 720p).
    - The spectra, the spectrogram and the two schedule curves follow the paper's method figure.
-   - The picture on the stage is an illustration: detail up to the highest active frequency, under fading noise. */
+   - The picture on the stage is an illustration: detail up to the highest active frequency, under fading noise.
+   - The numbers shown are those of the current step; shapes move continuously between the steps' values. */
 (function () {
   'use strict';
   var DATA = window.C2S_METHOD; if (!DATA) return;
@@ -80,163 +81,215 @@
   }
 
   // ---------------------------------------------------------------- shared clock
-  var S = { mode: 'image', pos: 0, playing: !reduce };
-  var bars = [], views = [], visible = {}, raf = 0, last = 0;
+  // One clock for both modalities: S.u runs from 0 (pure noise) to 1 (finished), then holds on the result.
+  var RUN = 5.5, HOLD = 1.5;                                 // seconds
+  var S = { mode: 'image', u: 0, playing: !reduce };
+  var bars = [], views = [], visible = {}, raf = 0, last = 0, heldDrawn = false;
   function M() { return DATA[S.mode]; }
-  function total() { return M().nsteps + 9; }               // steps, then a hold on the finished result
-  function cur() { var n = M().nsteps, i = Math.floor(S.pos); return { i: Math.min(n - 1, i), done: i >= n }; }
-  function redraw() { var c = cur(); views.forEach(function (v) { v(c); }); bars.forEach(function (b) { b(c); }); }
+  function at(mode) {                                        // where `mode` stands: step i, the fraction fr on the way to step i + 1
+    var n = DATA[mode].nsteps, done = S.u >= 1, x = done ? n : S.u * n, i = Math.min(n - 1, Math.floor(x));
+    return { mode: mode, n: n, i: i, x: x, fr: done ? 0 : x - i, done: done };
+  }
+  function cur() { return at(S.mode); }
+  function mix(steps, c, key) { var a = steps[c.i][key], b = steps[Math.min(steps.length - 1, c.i + 1)][key]; return a + (b - a) * c.fr; }
+  function redraw() { var c = cur(); views.forEach(function (v) { if (visible[v.id] !== false) v.fn(c); }); bars.forEach(function (b) { b(c); }); }
   function anyVisible() { for (var k in visible) if (visible[k]) return true; return false; }
   function tick(ts) {
     raf = 0; if (!S.playing || !anyVisible()) return;
     var dt = last ? Math.min(100, ts - last) : 16; last = ts;
-    var before = Math.floor(S.pos); S.pos += dt / 1000 * (S.mode === 'image' ? 5.2 : 4.4);
-    if (S.pos >= total()) S.pos = 0;
-    if (Math.floor(S.pos) !== before) redraw();
+    S.u += dt / 1000 / RUN;
+    if (S.u >= 1 + HOLD / RUN) S.u = 0;
+    if (S.u < 1) { heldDrawn = false; redraw(); } else if (!heldDrawn) { heldDrawn = true; redraw(); }   // nothing moves during the hold
     raf = requestAnimationFrame(tick);
   }
   function kick() { if (!raf && S.playing && anyVisible()) { last = 0; raf = requestAnimationFrame(tick); } }
-  function bindBar(root) {
+  function bindBar(root, stepText) {
     var segs = root.querySelectorAll('.seg-btn'), play = root.querySelector('.play-btn'), scrub = root.querySelector('.scrub'), read = root.querySelector('.step-read');
-    segs.forEach(function (b) { b.addEventListener('click', function () { if (S.mode === b.dataset.mode) return; S.mode = b.dataset.mode; S.pos = 0; redraw(); kick(); }); });
-    play.addEventListener('click', function () { S.playing = !S.playing; if (S.playing && S.pos >= M().nsteps) S.pos = 0; redraw(); kick(); });
-    scrub.addEventListener('input', function () { S.playing = false; S.pos = scrub.value / 1000 * M().nsteps; redraw(); });
+    segs.forEach(function (b) { b.addEventListener('click', function () { if (S.mode === b.dataset.mode) return; S.mode = b.dataset.mode; S.u = 0; heldDrawn = false; redraw(); kick(); }); });
+    play.addEventListener('click', function () { S.playing = !S.playing; if (S.playing && S.u >= 1) S.u = 0; heldDrawn = false; redraw(); kick(); });
+    scrub.addEventListener('input', function () { S.playing = false; S.u = scrub.value / 1000; redraw(); });
+    var shown = {};
     bars.push(function (c) {
-      segs.forEach(function (b) { b.classList.toggle('active', b.dataset.mode === S.mode); });
-      play.classList.toggle('paused', !S.playing); play.setAttribute('aria-label', S.playing ? 'Pause' : 'Play');
-      if (document.activeElement !== scrub) scrub.value = Math.round(Math.min(1, S.pos / M().nsteps) * 1000);
-      read.textContent = c.done ? 'finished' : 'step ' + (c.i + 1) + ' / ' + M().nsteps;
+      if (shown.mode !== S.mode) { shown.mode = S.mode; segs.forEach(function (b) { b.classList.toggle('active', b.dataset.mode === S.mode); }); }
+      if (shown.playing !== S.playing) { shown.playing = S.playing; play.classList.toggle('paused', !S.playing); play.setAttribute('aria-label', S.playing ? 'Pause' : 'Play'); }
+      var sv = Math.round(Math.min(1, S.u) * 1000); if (document.activeElement !== scrub && shown.sv !== sv) { shown.sv = sv; scrub.value = sv; }
+      if (read) { var txt = stepText ? stepText(c) : (c.done ? 'finished' : 'step ' + (c.i + 1) + ' / ' + c.n); if (shown.txt !== txt) { shown.txt = txt; read.textContent = txt; } }
     });
     if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { es.forEach(function (e) { visible[root.id] = e.isIntersecting; if (e.isIntersecting) { redraw(); kick(); } }); }, { threshold: 0.05 }).observe(root);
     else visible[root.id] = true;
   }
 
   // ---------------------------------------------------------------- the denoising picture
-  var NL = 3 * 70001, noise = new Float32Array(NL);
-  (function () { function g() { return (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73; } for (var i = 0; i < NL; i += 3) { var v = g(); noise[i] = v + 0.3 * g(); noise[i + 1] = v + 0.3 * g(); noise[i + 2] = v + 0.3 * g(); } })();
-  var still = new Image(); still.src = 'media/method/image.jpg';
+  // One fixed noise sample per picture: the noise lives on a grid of `nres` cells across the picture, so it stays in
+  // place while the picture grows; a second, twice finer layer joins once the picture is wide enough to carry it.
+  var NP = 70001, noise = new Float32Array(3 * NP);
+  (function () { function g() { return (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73; } for (var i = 0; i < 3 * NP; i += 3) { var v = g(); noise[i] = v + 0.3 * g(); noise[i + 1] = v + 0.3 * g(); noise[i + 2] = v + 0.3 * g(); } })();
+  var still = new Image(); still.src = 'media/method/image.jpg?v=20261205o';
   var sprite = new Image(); sprite.src = 'media/method/video_frames.jpg';
   still.addEventListener('load', redraw); sprite.addEventListener('load', redraw);
-  var tiny = document.createElement('canvas'), tctx = tiny.getContext('2d');
-  var grab = document.createElement('canvas'), gctx = grab.getContext('2d', { willReadFrequently: true });
-  // Picture on a w x h grid of tokens: the source with detail up to (cw x ch) cells, signal weight a, noise weight n.
-  function picture(out, img, sx, sy, sw, sh, w, h, cw, ch, a, n, seed) {
-    cw = Math.max(2, Math.min(w, Math.round(cw))); ch = Math.max(2, Math.min(h, Math.round(ch)));
-    if (grab.width !== w || grab.height !== h) { grab.width = w; grab.height = h; }
-    gctx.imageSmoothingEnabled = true; gctx.imageSmoothingQuality = 'high';
-    if (img.complete && img.naturalWidth) {
-      if (cw < w || ch < h) {
-        tiny.width = cw; tiny.height = ch; tctx.imageSmoothingQuality = 'high'; tctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
-        gctx.drawImage(tiny, 0, 0, cw, ch, 0, 0, w, h);
-      } else gctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-    } else { gctx.fillStyle = '#808080'; gctx.fillRect(0, 0, w, h); }
-    var id = gctx.getImageData(0, 0, w, h), d = id.data, s = 66 * n, k = (seed * 7919 * 3) % NL;
-    if (n > 0.002 || a < 0.998) for (var i = 0, L = d.length; i < L; i += 4) {
-      d[i] = 128 + a * (d[i] - 128) + s * noise[k]; d[i + 1] = 128 + a * (d[i + 1] - 128) + s * noise[k + 1]; d[i + 2] = 128 + a * (d[i + 2] - 128) + s * noise[k + 2];
-      k += 3; if (k >= NL) k = 0;
+  var tiny = document.createElement('canvas'), tctx = tiny.getContext('2d'); tiny.width = 512; tiny.height = 512;
+  // Working canvases of fixed size (never resized while playing). Reading pixels back is the slow part, so each
+  // panel reads once per redraw: the image from its own canvas, all video frames from one sheet.
+  function sheet(w, h) { var cv = document.createElement('canvas'); cv.width = w; cv.height = h; return { cv: cv, ctx: cv.getContext('2d', { willReadFrequently: true }) }; }
+  var imgSheet = sheet(512, 512), vidSheet = sheet(812, 642);
+  var colA = new Int32Array(1024), colB = new Int32Array(1024);
+  // Draw the source into the w x h tile at (ox, oy), with detail up to (cw x ch) cells.
+  function paint(g, img, sx, sy, sw, sh, ox, oy, w, h, cw, ch, blend) {
+    cw = Math.max(2, Math.min(w, cw)); ch = Math.max(2, Math.min(h, ch));
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.globalAlpha = 1;
+    if (!(img.complete && img.naturalWidth)) { g.fillStyle = '#808080'; g.fillRect(ox, oy, w, h); return; }
+    if (cw < w - 0.01 || ch < h - 0.01) {                    // blend the two nearest whole sizes, so detail grows without jumps
+      var c0 = blend ? Math.floor(cw) : Math.round(cw), f = cw - c0, pass = blend && f > 0.02 && c0 + 1 <= w ? 2 : 1;
+      tctx.imageSmoothingQuality = 'high';
+      for (var q = 0; q < pass; q++) {
+        var tw = Math.min(512, c0 + q), th = Math.max(2, Math.min(512, h, Math.round(ch * tw / cw)));
+        tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+        g.globalAlpha = q ? f : 1; g.drawImage(tiny, 0, 0, tw, th, ox, oy, w, h);
+      }
+      g.globalAlpha = 1;
+    } else g.drawImage(img, sx, sy, sw, sh, ox, oy, w, h);
+  }
+  // Signal weight a and noise weight n on the tile at (ox, oy) of pixel data `d` with rows of `stride` pixels.
+  function grain(d, stride, ox, oy, w, h, a, n, seed, nres) {
+    var nh = Math.max(1, Math.round(nres * h / w)), c1 = Math.max(0, Math.min(1, (w - 2 * nres) / (0.5 * nres)));
+    var s0 = 66 * n / Math.sqrt(1 + c1 * c1), s1 = s0 * c1, off = (seed * 7919) % NP, off2 = (seed * 7919 + 30011) % NP, x, y, o, k, v0, v1, v2, b0 = 128 * (1 - a);
+    for (x = 0; x < w; x++) { colA[x] = Math.floor((x + 0.5) * nres / w); colB[x] = Math.floor((x + 0.5) * 2 * nres / w); }
+    for (y = 0; y < h; y++) {
+      var rA = (Math.floor((y + 0.5) * nh / h) * nres + off) % NP, rB = (Math.floor((y + 0.5) * 2 * nh / h) * 2 * nres + off2) % NP;
+      o = 4 * ((oy + y) * stride + ox);
+      if (s1 > 0) for (x = 0; x < w; x++, o += 4) {
+        k = rA + colA[x]; if (k >= NP) k -= NP; k *= 3; v0 = s0 * noise[k]; v1 = s0 * noise[k + 1]; v2 = s0 * noise[k + 2];
+        k = rB + colB[x]; if (k >= NP) k -= NP; k *= 3;
+        d[o] = b0 + a * d[o] + v0 + s1 * noise[k]; d[o + 1] = b0 + a * d[o + 1] + v1 + s1 * noise[k + 1]; d[o + 2] = b0 + a * d[o + 2] + v2 + s1 * noise[k + 2];
+      } else for (x = 0; x < w; x++, o += 4) {
+        k = rA + colA[x]; if (k >= NP) k -= NP; k *= 3;
+        d[o] = b0 + a * d[o] + s0 * noise[k]; d[o + 1] = b0 + a * d[o + 1] + s0 * noise[k + 1]; d[o + 2] = b0 + a * d[o + 2] + s0 * noise[k + 2];
+      }
     }
-    if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
-    out.getContext('2d').putImageData(id, 0, 0);
   }
-  function weights(c, n) { var p = c.done ? 1 : c.i / n; return { a: 1 - Math.pow(1 - p, 3), n: Math.pow(1 - p, 1.6) }; }
-  var tex = document.createElement('canvas');
+  function noisy(wt) { return wt.n > 0.002 || wt.a < 0.998; }
+  function weights(c) { var p = c.done ? 1 : c.x / c.n; return { a: 1 - Math.pow(1 - p, 3), n: Math.pow(1 - p, 1.6) }; }
 
-  function readout(ctx, T, x, y, rows) {
-    rows.forEach(function (r) {
-      font(ctx, 11, 600); ctx.fillStyle = r.color || T.sub; ctx.fillText(r.head, x, y); y += 19;
-      font(ctx, 15, 600); ctx.fillStyle = T.text; ctx.fillText(r.main, x, y); y += 17;
-      if (r.sub) { font(ctx, 12, 400); ctx.fillStyle = T.sub; ctx.fillText(r.sub, x, y); y += 16; }
-      y += 12;
+  function fitText(ctx, txt, x, y, px, weight, maxw) { font(ctx, px, weight); while (maxw && px > 9.5 && ctx.measureText(txt).width > maxw) { px -= 0.5; font(ctx, px, weight); } ctx.fillText(txt, x, y); }
+  // The two readings of a panel: side by side when the panel is wide enough, else one under the other.
+  function readout(ctx, T, x, y, w, rows, cols) {
+    rows.forEach(function (r, k) {
+      var rx = cols ? x + k * w / 2 : x, ry = cols ? y : y + k * 62, mw = (cols ? w / 2 : w) - 8;
+      font(ctx, 11, 600); ctx.fillStyle = r.color || T.sub; ctx.fillText(r.head, rx, ry);
+      ctx.fillStyle = T.text; fitText(ctx, r.main, rx, ry + 19, 15, 600, mw);
+      if (r.sub) { ctx.fillStyle = T.sub; fitText(ctx, r.sub, rx, ry + 36, 12, 400, mw); }
     });
-    return y;
   }
-  function legend(ctx, T, x, y) {
+  function legend(ctx, T, cx, y) {
+    font(ctx, 12, 400); var tw = ctx.measureText('attention window for').width, x = cx - (19 + tw + 14) / 2;
     ctx.strokeStyle = T.sparse; ctx.lineWidth = 1.6; ctx.strokeRect(x + 0.5, y - 10.5, 12, 12);
     ctx.fillStyle = T.sparse; ctx.beginPath(); ctx.arc(x + 6.5, y - 4.5, 2.2, 0, 6.3); ctx.fill();
-    font(ctx, 12, 400); ctx.fillStyle = T.sub; ctx.fillText('attention window for', x + 19, y);
-    var tw = ctx.measureText('attention window for').width; ctx.fillStyle = T.sparse; ctx.beginPath(); ctx.arc(x + 19 + tw + 9, y - 4.5, 3, 0, 6.3); ctx.fill();
+    ctx.fillStyle = T.sub; ctx.fillText('attention window for', x + 19, y);
+    ctx.fillStyle = T.sparse; ctx.beginPath(); ctx.arc(x + 19 + tw + 9, y - 4.5, 3, 0, 6.3); ctx.fill();
+  }
+  function heading(ctx, T, x, y, name, c) {
+    font(ctx, 13.5, 600); ctx.fillStyle = T.text; ctx.fillText(name, x, y); var w = ctx.measureText(name).width;
+    font(ctx, 12, 400); ctx.fillStyle = T.sub; ctx.fillText(c.done ? 'finished' : 'step ' + (c.i + 1) + ' / ' + c.n, x + w + 10, y);
   }
 
-  // ---------------------------------------------------------------- animation 1: the stage
+  // ---------------------------------------------------------------- animation 1: the stage, image and video side by side
   var scv, scap;
   if (stageRoot) {
     scv = stageRoot.querySelector('[data-role="stage"]'); scap = stageRoot.querySelector('[data-role="cap"]');
     bindBar(stageRoot);
-    views.push(function (c) {
-      var T = theme(), wide = (scv.clientWidth || 600) >= 620;
-      if (S.mode === 'image') drawImageStage(c, T, wide); else drawVideoStage(c, T, wide);
-      var cap = S.mode === 'image'
-        ? '<strong>Coarse-to-Sparse (C2S) Diffusion for image generation.</strong> C2S progressively increases resolution from coarse to fine while localizing attention from dense to sparse along the denoising trajectory.'
-        : '<strong>Coarse-to-Sparse (C2S) Diffusion for video generation.</strong> For videos, the spatiotemporal schedules of C2S provide further acceleration along the temporal axis.';
-      if (scap.innerHTML !== cap) scap.innerHTML = cap;
-    });
+    scap.innerHTML = '<strong>Coarse-to-Sparse (C2S) Diffusion for image generation.</strong> C2S progressively increases resolution from coarse to fine while localizing attention from dense to sparse along the denoising trajectory. '
+      + '<strong>Coarse-to-Sparse (C2S) Diffusion for video generation.</strong> For videos, the spatiotemporal schedules of C2S provide further acceleration along the temporal axis.';
+    views.push({ id: stageRoot.id, fn: function () {
+      var T = theme(), W = scv.clientWidth || scv.parentNode.clientWidth || 600, two = W >= 620, pw = two ? W / 2 : W, pad = Math.max(10, Math.min(26, pw * 0.05));
+      var ph = Math.round(Math.min(250, pw - 2 * pad - 8)), wf = Math.min((pw - 2 * pad - 44) / 1.3, ph / 0.8325), pv = two ? ph : Math.round(wf * 0.8325);
+      var cols = pw - 2 * pad >= 480, rh = cols ? 46 : 108, top = 34, gapR = 30, panel = function (p) { return top + p + gapR + rh; };
+      var H = (two ? panel(ph) : panel(ph) + 22 + panel(pv)) + 34, f = fit(scv, H), ctx = f.ctx;
+      var bi = { x: 0, y: 0, w: pw, pad: pad, top: top, ph: ph, ry: top + ph + gapR, cols: cols };
+      var bv = { x: two ? pw : 0, y: two ? 0 : panel(ph) + 22, w: pw, pad: pad, top: top, ph: pv, wf: wf, ry: top + pv + gapR, cols: cols };
+      if (two) { ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.moveTo(pw + 0.5, 8); ctx.lineTo(pw + 0.5, H - 40); ctx.stroke(); ctx.globalAlpha = 1; }
+      drawImageStage(ctx, at('image'), T, bi); drawVideoStage(ctx, at('video'), T, bv);
+      legend(ctx, T, W / 2, H - 10);
+    } });
   }
-  function drawImageStage(c, T, wide) {
-    var D = DATA.image, st = D.steps[c.i], g = st.g, w = st.w, wt = weights(c, D.nsteps);
-    var R = Math.min(512, 2 * g), cut = c.done ? R : wActive(master('image', c.i), D.delta, D.A, D.beta) * R / g;
-    var H = wide ? 372 : 480, f = fit(scv, H), ctx = f.ctx, W = f.w;
-    var Sz = wide ? Math.min(H - 36, W * 0.46) : Math.min(W - 20, 300), bx = wide ? Math.max(14, W * 0.5 - Sz - 26) : (W - Sz) / 2, by = wide ? (H - Sz) / 2 + 6 : 22;
+  function drawImageStage(ctx, c, T, B) {
+    var D = DATA.image, st = D.steps[c.i], g = st.g, w = st.w, gs = mix(D.steps, c, 'g'), wsm = Math.min(gs, mix(D.steps, c, 'w')), wt = weights(c);
+    var R = Math.min(512, Math.round(2 * gs)), cut = c.done ? R : wActive(master('image', c.x), D.delta, D.A, D.beta) * R / gs;
+    var Sz = B.ph, bx = B.x + (B.w - Sz) / 2, by = B.y + B.top;
+    heading(ctx, T, B.x + B.pad, B.y + 19, 'Image', c);
     ctx.setLineDash([5, 4]); ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by + 0.5, Sz, Sz); ctx.setLineDash([]);
-    font(ctx, 11, 400); ctx.fillStyle = T.sub; ctx.fillText('4096²', bx, by - 6);
-    var s = Sz * g / 256, ix = bx + (Sz - s) / 2, iy = by + (Sz - s) / 2;
-    picture(tex, still, 0, 0, still.naturalWidth || 1, still.naturalHeight || 1, R, R, cut, cut, wt.a, wt.n, 1);   // one fixed noise sample
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(tex, 0, 0, R, R, ix, iy, s, s);
+    font(ctx, 11, 400); ctx.fillStyle = T.sub; ctx.textAlign = 'right'; ctx.fillText('4096²', bx + Sz, by - 6); ctx.textAlign = 'left';
+    var s = Sz * gs / 256, ix = bx + (Sz - s) / 2, iy = by + (Sz - s) / 2;
+    paint(imgSheet.ctx, still, 0, 0, still.naturalWidth || 1, still.naturalHeight || 1, 0, 0, R, R, cut, cut, true);
+    if (noisy(wt)) { var id = imgSheet.ctx.getImageData(0, 0, R, R); grain(id.data, R, 0, 0, R, R, wt.a, wt.n, 1, 128); imgSheet.ctx.putImageData(id, 0, 0); }   // one fixed noise sample
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(imgSheet.cv, 0, 0, R, R, ix, iy, s, s);
     ctx.setLineDash([6, 4]); ctx.strokeStyle = T.coarse; ctx.lineWidth = 2; ctx.strokeRect(ix, iy, s, s); ctx.setLineDash([]);
-    var ws = s * w / g, qx = ix + s * 0.515, qy = iy + s * 0.464;   // the buck's eye
+    var ws = s * wsm / gs, qx = ix + s * 0.623, qy = iy + s * 0.523;   // the pearl earring
     var wx = Math.max(ix, Math.min(ix + s - ws, qx - ws / 2)), wy = Math.max(iy, Math.min(iy + s - ws, qy - ws / 2));
     ctx.strokeStyle = T.sparse; ctx.lineWidth = 2; ctx.strokeRect(wx, wy, ws, ws);
-    ctx.fillStyle = T.sparse; ctx.beginPath(); ctx.arc(qx, qy, 3.2, 0, 6.3); ctx.fill();
-    var tx = wide ? bx + Sz + 34 : bx, ty = wide ? by + 34 : by + Sz + 34;
-    var y = readout(ctx, T, tx, ty, [
+    ctx.fillStyle = T.sparse; ctx.beginPath(); ctx.arc(qx, qy, 3, 0, 6.3); ctx.fill();
+    readout(ctx, T, B.x + B.pad, B.y + B.ry, B.w - 2 * B.pad, [
       { head: 'RESOLUTION', color: T.coarse, main: (g * 16) + ' × ' + (g * 16), sub: g + ' × ' + g + ' tokens' },
-      { head: 'ATTENTION WINDOW', color: T.sparse, main: w >= g ? 'dense' : w + ' × ' + w + ' tokens', sub: w >= g ? 'dense: the whole ' + g + ' × ' + g + ' grid' : 'on a grid of ' + g + ' × ' + g + (w <= 16 ? ' · at the min window floor' : '') }
-    ]);
-    legend(ctx, T, tx, y + 6);
+      { head: 'ATTENTION WINDOW', color: T.sparse, main: w >= g ? 'dense' : w + ' × ' + w + ' tokens', sub: w >= g ? 'dense: the whole ' + g + ' × ' + g + ' grid' : 'on a grid of ' + g + ' × ' + g }
+    ], B.cols);
   }
-  function drawVideoStage(c, T, wide) {
-    var D = DATA.video, st = D.steps[c.i], F = st.f, wt = weights(c, D.nsteps), den = Math.max(1, F - 1);
-    var om = c.done ? 1e9 : wActive(master('video', c.i), D.delta, D.sp.A, D.sp.beta);
-    var H = wide ? 400 : 520, f = fit(scv, H), ctx = f.ctx, W = f.w;
-    var Wf = wide ? Math.min(400, W * 0.42) : Math.min(W - 120, 300), Hf = Wf * 9 / 16, dx = Wf * 0.30, dy = Wf * 0.27;
-    var x0 = wide ? Math.max(18, W * 0.5 - Wf - dx - 16) : 12, yTop = wide ? (H - Hf - dy) / 2 + dy + 4 : 26 + dy;
+  function drawVideoStage(ctx, c, T, B) {
+    var D = DATA.video, st = D.steps[c.i], F = st.f, wt = weights(c);
+    var Ff = mix(D.steps, c, 'f'), den = Math.max(1, Ff - 1), nF = Math.ceil(Ff - 1e-6), hs = mix(D.steps, c, 'h'), wsx = mix(D.steps, c, 'w');
+    var om = c.done ? 1e9 : wActive(master('video', c.x), D.delta, D.sp.A, D.sp.beta);
+    var Wf = B.wf, Hf = Wf * 9 / 16, dx = Wf * 0.30, dy = Wf * 0.27;
+    var x0 = B.x + (B.w - Wf - dx - 34) / 2, yTop = B.y + B.top + (B.ph - Hf - dy) / 2 + dy;
+    heading(ctx, T, B.x + B.pad, B.y + 19, 'Video', c);
     function rect(pos, u0, v0, u1, v1, sc) {                               // part of the frame at depth `pos` (0..20)
       var cx = x0 + dx * pos / 20 + Wf / 2, cy = yTop - dy * pos / 20 + Hf / 2;
       return [cx + (u0 - 0.5) * Wf * sc, cy + (v0 - 0.5) * Hf * sc, (u1 - u0) * Wf * sc, (v1 - v0) * Hf * sc];
     }
     function box(r) { ctx.strokeRect(r[0], r[1], r[2], r[3]); }
     function edges(a, b) { [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (k) { ctx.beginPath(); ctx.moveTo(a[0] + k[0] * a[2], a[1] + k[1] * a[3]); ctx.lineTo(b[0] + k[0] * b[2], b[1] + k[1] * b[3]); ctx.stroke(); }); }
+    function depth(j) { return Math.min(20, j * 20 / den); }
     var j, full0 = rect(0, 0, 0, 1, 1, 1), full1 = rect(20, 0, 0, 1, 1, 1);
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.setLineDash([5, 4]); box(full1); edges(full0, full1); ctx.setLineDash([]);
-    var sc = st.h / 45, fw = (sprite.naturalWidth || 7) / 7, fh = (sprite.naturalHeight || 3) / 3;
-    for (j = F - 1; j >= 0; j--) {                                         // back to front: the first frame is in front
-      var pos = j * 20 / den, src = Math.round(pos), r = rect(pos, 0, 0, 1, 1, sc), k = j === 0 ? 6 : 2;
-      var rw = Math.min(480, st.w * k), rh = Math.round(rw * 9 / 16), cut = Math.min(rh, om * rh / st.h);
-      picture(tex, sprite, (src % 7) * fw, Math.floor(src / 7) * fh, fw, fh, rw, rh, cut * 16 / 9, cut, wt.a, wt.n, 11 + src);   // one fixed noise sample per frame
-      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(tex, 0, 0, rw, rh, r[0], r[1], r[2], r[3]);
+    var sc = hs / 45, fw = (sprite.naturalWidth || 7) / 7, fh = (sprite.naturalHeight || 3) / 3;
+    // every frame is a tile of one sheet: the first frame large, the others small, read back once
+    var rwF = Math.min(480, Math.round(wsx * 6)), rhF = Math.round(rwF * 9 / 16), rwB = Math.round(wsx * 2), rhB = Math.round(rwB * 9 / 16), tiles = [], tl, g = vidSheet.ctx;
+    for (j = 0; j < nF; j++) {
+      var pos = depth(j), src = Math.round(pos);
+      tl = j === 0 ? { x: 0, y: 0, w: rwF, h: rhF } : { x: ((j - 1) % 5) * (rwB + 2), y: rhF + 2 + Math.floor((j - 1) / 5) * (rhB + 2), w: rwB, h: rhB };
+      tl.pos = pos; tiles.push(tl); var cut = Math.min(tl.h, om * tl.h / hs);
+      paint(g, sprite, (src % 7) * fw, Math.floor(src / 7) * fh, fw, fh, tl.x, tl.y, tl.w, tl.h, cut * 16 / 9, cut, j === 0);
+    }
+    if (noisy(wt)) {
+      var uw = Math.max(rwF, 5 * (rwB + 2)), uh = rhF + 2 + Math.ceil((nF - 1) / 5) * (rhB + 2), id = g.getImageData(0, 0, uw, uh);
+      for (j = 0; j < nF; j++) { tl = tiles[j]; grain(id.data, uw, tl.x, tl.y, tl.w, tl.h, wt.a, wt.n, 11 + j, j === 0 ? 312 : 104); }   // one fixed noise sample per frame
+      g.putImageData(id, 0, 0);
+    }
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    for (j = nF - 1; j >= 0; j--) {                                        // back to front: the first frame is in front
+      tl = tiles[j]; var r = rect(tl.pos, 0, 0, 1, 1, sc);
+      ctx.globalAlpha = j > Ff - 1 ? Math.max(0, Ff - j) : 1;              // a frame being added fades in at the back
+      ctx.drawImage(vidSheet.cv, tl.x, tl.y, tl.w, tl.h, r[0], r[1], r[2], r[3]);
       ctx.setLineDash([5, 3]); ctx.strokeStyle = T.coarse; ctx.lineWidth = j === 0 ? 2 : 1; box(r); ctx.setLineDash([]);
     }
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = T.line; ctx.lineWidth = 1; ctx.setLineDash([5, 4]); box(full0); ctx.setLineDash([]);
     // attention window of a token in the first frame: wt frames deep, wh x ww tokens wide
-    var fu = st.ww / st.w, fv = st.wh / st.h, qu = 0.44, qv = 0.56;
-    var u0 = Math.max(0, Math.min(1 - fu, qu - fu / 2)), v0 = Math.max(0, Math.min(1 - fv, qv - fv / 2)), hi = Math.min(F, st.wt) - 1;
-    var wf = rect(0, u0, v0, u0 + fu, v0 + fv, sc), wb = rect(hi * 20 / den, u0, v0, u0 + fu, v0 + fv, sc);
+    var fu = Math.min(1, mix(D.steps, c, 'ww') / wsx), fv = Math.min(1, mix(D.steps, c, 'wh') / hs), qu = 0.44, qv = 0.56;
+    var u0 = Math.max(0, Math.min(1 - fu, qu - fu / 2)), v0 = Math.max(0, Math.min(1 - fv, qv - fv / 2)), hi = Math.min(Ff, mix(D.steps, c, 'wt')) - 1;
+    var wf = rect(0, u0, v0, u0 + fu, v0 + fv, sc), wb = rect(depth(hi), u0, v0, u0 + fu, v0 + fv, sc);
     ctx.strokeStyle = T.sparse; ctx.globalAlpha = 0.3; ctx.lineWidth = 1;
-    for (j = 1; j < hi; j++) box(rect(j * 20 / den, u0, v0, u0 + fu, v0 + fv, sc));
+    for (j = 1; j < hi; j++) box(rect(depth(j), u0, v0, u0 + fu, v0 + fv, sc));
     ctx.globalAlpha = 0.75; ctx.lineWidth = 1.5; box(wb); edges(wf, wb);
     ctx.globalAlpha = 1; ctx.lineWidth = 2.2; box(wf);
-    var q0 = rect(0, qu, qv, qu, qv, sc); ctx.fillStyle = T.sparse; ctx.beginPath(); ctx.arc(q0[0], q0[1], 3.4, 0, 6.3); ctx.fill();
+    var q0 = rect(0, qu, qv, qu, qv, sc); ctx.fillStyle = T.sparse; ctx.beginPath(); ctx.arc(q0[0], q0[1], 3, 0, 6.3); ctx.fill();
     // time axis along the depth
-    var ax = full0[0] + Wf + 12, ay = full0[1] + Hf - 2; ctx.strokeStyle = T.sub; ctx.fillStyle = T.sub; ctx.lineWidth = 1;
+    var ax = full0[0] + Wf + 10, ay = full0[1] + Hf - 2; ctx.strokeStyle = T.sub; ctx.fillStyle = T.sub; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + dx, ay - dy); ctx.stroke();
-    var an = Math.atan2(-dy, dx); ctx.beginPath(); ctx.moveTo(ax + dx, ay - dy); ctx.lineTo(ax + dx - 9 * Math.cos(an - 0.4), ay - dy - 9 * Math.sin(an - 0.4)); ctx.moveTo(ax + dx, ay - dy); ctx.lineTo(ax + dx - 9 * Math.cos(an + 0.4), ay - dy - 9 * Math.sin(an + 0.4)); ctx.stroke();
-    font(ctx, 11, 400); ctx.fillText('time', ax + dx + 6, ay - dy + 4);
-    var tx = wide ? full0[0] + Wf + dx + 56 : 14, ty = wide ? Math.max(60, full1[1] + 40) : full0[1] + Hf + 40;
+    var an = Math.atan2(-dy, dx); ctx.beginPath(); ctx.moveTo(ax + dx, ay - dy); ctx.lineTo(ax + dx - 8 * Math.cos(an - 0.4), ay - dy - 8 * Math.sin(an - 0.4)); ctx.moveTo(ax + dx, ay - dy); ctx.lineTo(ax + dx - 8 * Math.cos(an + 0.4), ay - dy - 8 * Math.sin(an + 0.4)); ctx.stroke();
+    font(ctx, 11, 400); ctx.fillText('time', ax + dx - 8, ay - dy - 6);
     var denseT = st.wt >= F, denseS = st.wh >= st.h && st.ww >= st.w;
-    var y = readout(ctx, T, tx, ty, [
+    readout(ctx, T, B.x + B.pad, B.y + B.ry, B.w - 2 * B.pad, [
       { head: 'RESOLUTION', color: T.coarse, main: (st.w * 16) + ' × ' + (st.h * 16) + ', ' + ((F - 1) * 4 + 1) + ' frames', sub: F + ' × ' + st.h + ' × ' + st.w + ' tokens (time, height, width)' },
       { head: 'ATTENTION WINDOW', color: T.sparse, main: denseT && denseS ? 'dense' : st.wt + ' × ' + st.wh + ' × ' + st.ww + ' tokens', sub: denseT && denseS ? 'the whole ' + F + ' × ' + st.h + ' × ' + st.w + ' grid' : denseT ? 'local in space, all frames in time' : 'local in space and time' }
-    ]);
-    legend(ctx, T, tx, y + 6);
+    ], B.cols);
   }
 
   // ---------------------------------------------------------------- animation 2: spectrum and schedules
@@ -249,7 +302,7 @@
     function Y(v) { return r.y + r.h * (1 - Math.log(Math.max(ymin * 0.5, Math.min(ymax * 2, v)) / ymin) / Math.log(ymax / ymin)); }
     ctx.fillStyle = T.plot; ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
-    var t = c.done ? master(S.mode, Md.nsteps - 0.02) : master(S.mode, c.i), pa = pActive(t, Md.delta), pr = pResolved(t, Md.eta);
+    var t = master(S.mode, Math.min(c.x, Md.nsteps - 0.02)), pa = pActive(t, Md.delta), pr = pResolved(t, Md.eta);
     function curve(sp, col, dash, fitA, fitB) {
       var n = sp.mean.length, k;
       ctx.beginPath(); for (k = 0; k < n; k++) ctx[k ? 'lineTo' : 'moveTo'](X(k + 1), Y(sp.hi[k])); for (k = n - 1; k >= 0; k--) ctx.lineTo(X(k + 1), Y(sp.lo[k])); ctx.closePath();
@@ -303,7 +356,7 @@
         var y = Math.max(r.y + 1, Y(m[0])); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke(); ctx.setLineDash([]);
         font(ctx, 10, 600); ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 3; ctx.fillText(m[1], r.x + 5, y + 11); ctx.shadowBlur = 0;
       });
-      var cx = X(c.done ? N : c.i); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(cx, r.y); ctx.lineTo(cx, r.y + r.h); ctx.stroke();
+      var cx = X(c.x); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(cx, r.y); ctx.lineTo(cx, r.y + r.h); ctx.stroke();
       ctx.restore(); axisBox(ctx, T, r);
       if (a === 0) {
         var kt = kind === 'unc' ? 'sparse schedule' : 'coarse schedule'; font(ctx, 10.5, 500);
@@ -343,7 +396,7 @@
   function drawRes(cv, c, T) {
     var f = fit(cv, 96), ctx = f.ctx, B = 70, x = 8, y = 13;
     if (S.mode === 'image') {
-      var g = DATA.image.steps[c.i].g, s = B * g / 256;
+      var g = DATA.image.steps[c.i].g, s = B * mix(DATA.image.steps, c, 'g') / 256;
       ctx.setLineDash([4, 3]); ctx.strokeStyle = T.line; ctx.strokeRect(x + 0.5, y + 0.5, B, B); ctx.setLineDash([]);
       ctx.fillStyle = T.coarse; ctx.globalAlpha = 0.16; ctx.fillRect(x + (B - s) / 2, y + (B - s) / 2, s, s); ctx.globalAlpha = 1;
       ctx.strokeStyle = T.coarse; ctx.lineWidth = 1.8; ctx.setLineDash([5, 3]); ctx.strokeRect(x + (B - s) / 2, y + (B - s) / 2, s, s); ctx.setLineDash([]);
@@ -351,7 +404,7 @@
       font(ctx, 15, 600); ctx.fillStyle = T.text; ctx.fillText((g * 16) + '²', x + B + 14, y + 36);
       font(ctx, 11.5, 400); ctx.fillStyle = T.sub; ctx.fillText(g + ' × ' + g + ' tokens', x + B + 14, y + 53); ctx.fillText('grows from 1024² to 4096²', x + B + 14, y + 68);
     } else {
-      var st = DATA.video.steps[c.i], bw = 96, bh = 54, sc = st.h / 45;
+      var st = DATA.video.steps[c.i], bw = 96, bh = 54, sc = mix(DATA.video.steps, c, 'h') / 45;
       ctx.setLineDash([4, 3]); ctx.strokeStyle = T.line; ctx.strokeRect(x + 0.5, y + 0.5, bw, bh); ctx.setLineDash([]);
       ctx.fillStyle = T.coarse; ctx.globalAlpha = 0.16; ctx.fillRect(x + bw * (1 - sc) / 2, y + bh * (1 - sc) / 2, bw * sc, bh * sc); ctx.globalAlpha = 1;
       ctx.strokeStyle = T.coarse; ctx.lineWidth = 1.8; ctx.setLineDash([5, 3]); ctx.strokeRect(x + bw * (1 - sc) / 2, y + bh * (1 - sc) / 2, bw * sc, bh * sc); ctx.setLineDash([]);
@@ -366,16 +419,16 @@
   function drawWin(cv, c, T) {
     var f = fit(cv, 96), ctx = f.ctx, B = 70, x = 8, y = 13;
     if (S.mode === 'image') {
-      var st = DATA.image.steps[c.i], s = B * st.w / st.g;
+      var st = DATA.image.steps[c.i], s = B * Math.min(1, mix(DATA.image.steps, c, 'w') / mix(DATA.image.steps, c, 'g'));
       ctx.strokeStyle = T.coarse; ctx.lineWidth = 1; ctx.setLineDash([5, 3]); ctx.strokeRect(x + 0.5, y + 0.5, B, B); ctx.setLineDash([]);
       ctx.fillStyle = T.sparse; ctx.globalAlpha = 0.16; ctx.fillRect(x + (B - s) / 2, y + (B - s) / 2, s, s); ctx.globalAlpha = 1;
       ctx.strokeStyle = T.sparse; ctx.lineWidth = 1.8; ctx.strokeRect(x + (B - s) / 2, y + (B - s) / 2, s, s);
       ctx.fillStyle = T.sparse; ctx.beginPath(); ctx.arc(x + B / 2, y + B / 2, 2.4, 0, 6.3); ctx.fill();
       font(ctx, 11, 600); ctx.fillStyle = T.sparse; ctx.fillText('ATTENTION WINDOW', x + B + 14, y + 16);
       font(ctx, 15, 600); ctx.fillStyle = T.text; ctx.fillText(st.w >= st.g ? 'dense' : st.w + ' tokens wide', x + B + 14, y + 36);
-      font(ctx, 11.5, 400); ctx.fillStyle = T.sub; ctx.fillText(st.w >= st.g ? 'the whole ' + st.g + ' × ' + st.g + ' grid' : 'on a grid ' + st.g + ' tokens wide', x + B + 14, y + 53); ctx.fillText('with 16 tokens min window floor', x + B + 14, y + 68);
+      font(ctx, 11.5, 400); ctx.fillStyle = T.sub; ctx.fillText(st.w >= st.g ? 'the whole ' + st.g + ' × ' + st.g + ' grid' : 'on a grid ' + st.g + ' tokens wide', x + B + 14, y + 53);
     } else {
-      var v = DATA.video.steps[c.i], bw = 96, bh = 54, fu = v.ww / v.w, fv = v.wh / v.h, lo = 0;
+      var v = DATA.video.steps[c.i], bw = 96, bh = 54, fu = Math.min(1, mix(DATA.video.steps, c, 'ww') / mix(DATA.video.steps, c, 'w')), fv = Math.min(1, mix(DATA.video.steps, c, 'wh') / mix(DATA.video.steps, c, 'h')), lo = 0;
       ctx.strokeStyle = T.coarse; ctx.lineWidth = 1; ctx.setLineDash([5, 3]); ctx.strokeRect(x + 0.5, y + 0.5, bw, bh); ctx.setLineDash([]);
       ctx.fillStyle = T.sparse; ctx.globalAlpha = 0.16; ctx.fillRect(x + bw * (1 - fu) / 2, y + bh * (1 - fv) / 2, bw * fu, bh * fv); ctx.globalAlpha = 1;
       ctx.strokeStyle = T.sparse; ctx.lineWidth = 1.8; ctx.strokeRect(x + bw * (1 - fu) / 2, y + bh * (1 - fv) / 2, bw * fu, bh * fv);
@@ -383,24 +436,22 @@
       ticksRow(ctx, T, x, y + bh + 10, bw * v.f / 21, v.f, v.f, lo, lo + v.wt - 1);
       font(ctx, 11, 600); ctx.fillStyle = T.sparse; ctx.fillText('ATTENTION WINDOW', x + bw + 14, y + 12);
       font(ctx, 14, 600); ctx.fillStyle = T.text; ctx.fillText(v.wh >= v.h && v.ww >= v.w ? 'dense in space' : v.wh + ' × ' + v.ww + ' of ' + v.h + ' × ' + v.w, x + bw + 14, y + 31);
-      font(ctx, 11.5, 400); ctx.fillStyle = T.sub; ctx.fillText('with 23 × 23 min window floor', x + bw + 14, y + 47);
       font(ctx, 14, 600); ctx.fillStyle = T.text; ctx.fillText(v.wt >= v.f ? 'dense in time' : v.wt + ' of ' + v.f + ' frames', x + bw + 14, y + 67);
-      font(ctx, 11.5, 400); ctx.fillStyle = T.sub; ctx.fillText('with 10 frames min window floor', x + bw + 14, y + 82);
     }
   }
   if (schedRoot) {
     var pick = function (r) { return schedRoot.querySelector('[data-role="' + r + '"]'); };
     var cvSpec = pick('spectrum'), cvCo = pick('coarse'), cvSp = pick('sparse'), cvRes = pick('res'), cvWin = pick('win'), cap2 = pick('cap');
     bindBar(schedRoot);
-    views.push(function (c) {
+    views.push({ id: schedRoot.id, fn: function (c) {
       var T = theme(), mh = mapHeights();
       drawSpectrum(cvSpec, c, T, Math.min(mh.H + 8 + 96, 300));
       drawMaps(cvCo, c, T, 'pow'); drawMaps(cvSp, c, T, 'unc'); drawRes(cvRes, c, T); drawWin(cvWin, c, T);
       var cap = S.mode === 'image'
-        ? 'Our spectrally informed coarse and sparse schedules, derived from the model’s power spectrum (<strong>left</strong>), follow the evolution of frequency power (<strong>middle</strong>) and uncertainty (<strong>right</strong>) throughout denoising. Early in denoising, weak high-frequency signal motivates coarse resolution, while later in denoising, uncertainty concentrates around higher frequencies, allowing attention to localize around finer details. We also cap the attention window from below, so that it always contains at least as many tokens as the latent at the lowest resolution scale.'
+        ? 'Our spectrally informed coarse and sparse schedules, derived from the model’s power spectrum (<strong>left</strong>), follow the evolution of frequency power (<strong>middle</strong>) and uncertainty (<strong>right</strong>) throughout denoising. Early in denoising, weak high-frequency signal motivates coarse resolution, while later in denoising, uncertainty concentrates around higher frequencies, allowing attention to localize around finer details.'
         : 'Videos exhibit distinct spatial and temporal spectral profiles, each characterized by a power law (<strong>left</strong>). These spectra inform anisotropic spatiotemporal coarse and sparse schedules, extending the image generation framework to video (<strong>middle</strong>, <strong>right</strong>).';
       if (cap2.innerHTML !== cap) cap2.innerHTML = cap;
-    });
+    } });
   }
 
   window.addEventListener('resize', redraw);

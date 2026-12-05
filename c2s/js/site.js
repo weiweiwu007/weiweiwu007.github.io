@@ -41,6 +41,23 @@
     });
   });
 
+  // The top bar marks the section being read: the last one whose top has passed a line a third of the way down.
+  var spy = [];
+  document.querySelectorAll('.nav-link').forEach(function (a) {
+    a.setAttribute('data-t', a.textContent);                 // lets the style sheet reserve the bold width
+    var href = a.getAttribute('href'), t = href && href.charAt(0) === '#' ? document.getElementById(href.slice(1)) : null;
+    if (t && !a.classList.contains('nav-home')) spy.push({ a: a, t: t });
+  });
+  var spyOn = null;
+  function spyNow() {
+    var line = window.innerHeight * 0.34, on = null;
+    spy.forEach(function (s) { if (s.t.getBoundingClientRect().top <= line) on = s; });
+    if (spy.length && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) on = spy[spy.length - 1];
+    if (on === spyOn) return; spyOn = on;
+    spy.forEach(function (s) { s.a.classList.toggle('active', s === on); if (s === on) s.a.setAttribute('aria-current', 'true'); else s.a.removeAttribute('aria-current'); });
+  }
+  window.addEventListener('scroll', spyNow, { passive: true }); window.addEventListener('resize', spyNow); window.addEventListener('load', spyNow); spyNow();
+
   var hasIO = 'IntersectionObserver' in window;
   var teaserIO = hasIO ? new IntersectionObserver(function (entries) {
     entries.forEach(function (en) {
