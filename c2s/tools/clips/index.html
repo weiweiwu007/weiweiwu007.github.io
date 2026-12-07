@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>C2S problem scene, 1920x540</title>
+<style>
+  html, body { margin: 0; background: #000; height: 100%; overflow: hidden; }
+  canvas { display: block; margin: 0 auto; width: 100vw; height: 28.125vw; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 8px; display: flex; gap: 10px; justify-content: center; align-items: center; font: 12px sans-serif; color: #888; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="540"></canvas>
+<div id="ui">
+  <button id="play">pause</button>
+  <input id="scrub" type="range" min="0" max="1" step="0.01" value="0" style="width:50vw">
+  <span id="tl">0.00</span>
+  <button id="theme">light background</button>
+</div>
+<script>
+// The problem scene of the supplemental video, laid out for a 1920x540 frame (project page). Served by export_wide.py:
+// /wide/... comes from this folder, everything else from the paper repository's video folder.
+const SCENES = [];
+let PLAYER = null;
+let TITLE_ANIM = null;
+const FONT_FAMILY = '"Times New Roman", Times, serif';
+const EXPORT = new URLSearchParams(location.search).has('export'), MEDIA = [];
+if (EXPORT) {
+  const create = document.createElement.bind(document), Picture = window.Image;
+  document.createElement = tag => { const e = create(tag); if (tag === 'video') MEDIA.push(e); return e; };
+  window.Image = function () { const i = new Picture(); MEDIA.push(i); return i; };
+}
+</script>
+<script src="/scenes/clips.js"></script>
+<script src="/wide/problem_wide.js"></script>
+<script src="/player.js"></script>
+<script src="/wide/export.js"></script>
+</body>
+</html>
