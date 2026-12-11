@@ -494,3 +494,11 @@
     if (g) buildGrid(root, g);
   });
 })();
+
+// "Click to replay" under an animation that plays once: a click on the line replays that animation (user, 12-10)
+(function () {
+  document.querySelectorAll('.replay-hint[data-replay]').forEach(function (h) {
+    var target = document.getElementById(h.dataset.replay);
+    if (target) h.addEventListener('click', function () { target.click(); });
+  });
+})();

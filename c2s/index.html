@@ -7,7 +7,7 @@
   <meta name="description" content="Coarse-to-Sparse Diffusion for Efficient Image and Video Generation">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cstyle%3E.c%7Bstroke:%232563eb%7D.t%7Bstroke:%23111%7D.s%7Bstroke:%23e0532f%7D@media (prefers-color-scheme:dark)%7B.c%7Bstroke:%236aa8ff%7D.t%7Bstroke:%23fff%7D.s%7Bstroke:%23ff8a5c%7D%7D%3C/style%3E%3Cpath class='c' d='M10 11.5A3.5 3.5 0 0 0 3 11.5V20.5A3.5 3.5 0 0 0 10 20.5'/%3E%3Cpath class='t' d='M12.5 11.5A3.5 3.5 0 0 1 19.5 11.5C19.5 16 12.5 18.5 12.5 24H19.5'/%3E%3Cpath class='s' d='M29 11.5A3.5 3.5 0 0 0 22 11.5V12.5A3.5 3.5 0 0 0 25.5 16A3.5 3.5 0 0 1 29 19.5V20.5A3.5 3.5 0 0 1 22 20.5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css?v=20261206n">
-  <link rel="stylesheet" href="c2s.css?v=20261210e">
+  <link rel="stylesheet" href="c2s.css?v=20261211a">
   <script>(function(){var r=document.documentElement;r.classList.add('tz-wait');setTimeout(function(){r.classList.remove('tz-wait')},6000);var d=false;try{d=window.matchMedia('(prefers-color-scheme: dark)').matches}catch(e){}if(d)document.documentElement.classList.add('dark-mode-pending')})()</script>
 </head>
 <body>
@@ -158,6 +158,7 @@
           </div>
         </div>
       </div>
+      <p class="replay-hint" data-replay="anim-sched">Click to replay</p>
       <!-- Hidden for now: the recorded clip of the schedules.
       <video class="clip reveal" style="--ar: 1920 / 610" data-clip="media/clips/sched" data-hold="30" muted playsinline preload="auto" aria-label="The coarse schedule drawn over the spectrogram and the sparse schedule over the uncertainty map, as the noise floor sinks through the image and video spectra, with their equations"></video>
       -->
@@ -248,6 +249,7 @@
               <span class="post-more">Please see Section 5.3 and Supplement Sections B.6 and C.9 for more details</span>
             </div>
           </div>
+          <p class="replay-hint" data-replay="post-anim">Click to replay</p>
         </details>
       </details>
 
@@ -376,7 +378,7 @@
   </footer>
 
   <script src="js/data.js?v=20261207b"></script>
-  <script src="js/site.js?v=20261207j"></script>
+  <script src="js/site.js?v=20261211a"></script>
   <script src="js/slots.js?v=20261209j"></script>
   <script src="js/title.js?v=20261208b"></script>
   <script src="js/problem.js?v=20261209g"></script>
